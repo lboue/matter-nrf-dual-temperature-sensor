@@ -33,6 +33,7 @@
 #include <app/icd/server/ICDConfigurationData.h>
 #include <app/icd/server/ICDStateObserver.h>
 #include <app/server/Server.h>
+#include <app/util/attribute-storage.h>
 #endif
 
 #include <zephyr/drivers/hwinfo.h>
@@ -137,6 +138,23 @@ constexpr EndpointId kDualTemperatureEndpointId = 3;
 Identify sIdentify = {kLightEndpointId, AppTask::IdentifyStartHandler, AppTask::IdentifyStopHandler, Clusters::Identify::IdentifyTypeEnum::kVisibleIndicator};
 Identify sIdentifyProbe1 = {kProbe1EndpointId, AppTask::IdentifyStartHandler, AppTask::IdentifyStopHandler, Clusters::Identify::IdentifyTypeEnum::kVisibleIndicator};
 Identify sIdentifyProbe2 = {kProbe2EndpointId, AppTask::IdentifyStartHandler, AppTask::IdentifyStopHandler, Clusters::Identify::IdentifyTypeEnum::kVisibleIndicator};
+
+// Descriptor TagList: tells controllers apart the two Temperature Sensor endpoints, which share a
+// device type. Common Number namespace (0x07), tags One (0x01) and Two (0x02), labelled "Flow" (probe 1) and "Return" (probe 2).
+// The arrays must outlive the endpoints, hence static storage.
+constexpr uint8_t kNamespaceCommonNumber = 0x07;
+constexpr uint8_t kTagNumberOne = 0x01;
+constexpr uint8_t kTagNumberTwo = 0x02;
+const Clusters::Descriptor::Structs::SemanticTagStruct::Type sProbe1TagList[] = {
+	{.namespaceID = kNamespaceCommonNumber, .tag = kTagNumberOne, .label = MakeOptional(DataModel::MakeNullable("Flow"_span))}};
+const Clusters::Descriptor::Structs::SemanticTagStruct::Type sProbe2TagList[] = {
+	{.namespaceID = kNamespaceCommonNumber, .tag = kTagNumberTwo, .label = MakeOptional(DataModel::MakeNullable("Return"_span))}};
+
+CHIP_ERROR SetProbeTagLists()
+{
+	ReturnErrorOnFailure(SetTagList(kProbe1EndpointId, Span<const Clusters::Descriptor::Structs::SemanticTagStruct::Type>(sProbe1TagList)));
+	return SetTagList(kProbe2EndpointId, Span<const Clusters::Descriptor::Structs::SemanticTagStruct::Type>(sProbe2TagList));
+}
 
 /// @brief This function is called when an identify start command is received. It will rapidly blink the indicator LED.
 /// @param
@@ -316,7 +334,8 @@ CHIP_ERROR AppTask::Init()
 {
 	LOG_INF("Init()");
 
-	ReturnErrorOnFailure(Nrf::Matter::PrepareServer(Nrf::Matter::InitData{.mDeviceInfoProvider = &DeviceInfoProviderImpl::GetDefaultInstance()}));
+	ReturnErrorOnFailure(Nrf::Matter::PrepareServer(Nrf::Matter::InitData{.mDeviceInfoProvider = &DeviceInfoProviderImpl::GetDefaultInstance(),
+															.mPostServerInitClbk = SetProbeTagLists}));
 
 #ifdef CONFIG_CHIP_ENABLE_ICD_SUPPORT
 	// Registered here rather than after StartServer(), because ICDManager::Init()
