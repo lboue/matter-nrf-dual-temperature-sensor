@@ -2,8 +2,17 @@
 
 Working notes from bringing up the Li-ion revision of the PCB (2-pin JST battery
 connector, MCP1700 2.2 V LDO, ME54BS03 module) with the firmware on
-`ncs-3.4.1-test` (commit f7a0d29, NCS v3.4.1). This is still in progress: the
-probe 1 cause is identified, probe 2 is still open.
+`ncs-3.4.1-test` (commit f7a0d29, NCS v3.4.1).
+
+**Status: resolved.** The divider power pins are swapped on this board: the
+AIN4 divider is powered from P1.10 and the AIN5 divider from P1.09. After
+swapping them in the overlay (commit ffa87ce on `ncs-3.4.1-test`), the firmware
+reads both probes correctly:
+
+```
+<inf> app: Probe 1: 10520 ohms, 23.86 C
+<inf> app: Probe 2: 10674 ohms, 23.54 C
+```
 
 ## Symptom
 
@@ -49,7 +58,8 @@ firmware kept running its once-a-minute measurement.
 |---|---|---|
 | Firmware only, `PROBE_SETTLE_MS` 50 ms | 0 mV | 0 mV |
 | Firmware only, `PROBE_SETTLE_MS` 1000 ms | 0 mV | 0 mV |
-| P1.09 forced high | 0 mV | 0 mV |
+| P1.09 forced high (probe in position 2 not seated) | 0 mV | 0 mV |
+| P1.09 forced high (probe re-seated) | 0 mV | **~1086 mV, 25.7 °C** |
 | **P1.10 forced high** | **~1110 mV, 24.6 °C** | 0 mV |
 | P1.09 + P1.10 forced high | ~1110 mV, 24.7 °C | 0 mV |
 
@@ -67,37 +77,47 @@ Other checks:
   the probe 2 connector. That is the full supply, as if nothing were pulling
   the node down.
 
-## Conclusions so far
+## Conclusions
 
-1. **Probe 1 / AIN4: this board's power pins are swapped relative to the
-   schematic in the repo.** On the Li-ion board, the AIN4 divider is powered by
-   P1.10, not P1.09. The firmware powers P1.09 and samples AIN4, so it always
-   reads 0.
-2. **Probe 2 / AIN5: still unexplained.** It reads 0 mV whichever of P1.09 or
-   P1.10 is driven, and with either probe. Possible causes:
-   - the divider is powered from another pin;
-   - the node is not routed to AIN5 on this board;
-   - an assembly fault on the connector, R2 or the module pad.
+1. **Both divider power pins are swapped on this board relative to the
+   schematic in the repo.** The wiring is:
 
-   The 2.18 V reading points at the node not reaching AIN5 and/or the
-   connector's ground pin being open.
+   | ADC input | Firmware at f7a0d29 powers | This board is powered by |
+   |---|---|---|
+   | AIN4 (probe 1) | P1.09 | **P1.10** |
+   | AIN5 (probe 2) | P1.10 | **P1.09** |
 
-The schematic and layout of the Li-ion revision are not in the repo, so this
-can't be checked against its netlist yet.
+   The firmware therefore always sampled an unpowered divider and read 0 mV.
+   This matches the mapping from before "Changes to support Revision B of the
+   PCB" (2086259): that commit swapped AIN4/AIN5 in the overlay. The Li-ion
+   board seems to follow the pre-Rev B wiring.
+2. **The position-2 connector has an intermittent contact.** The early "probe
+   2 never works" results came from that, not from the wiring. With the
+   divider powered and the probe not seated, the node sits at the supply
+   (2.18 V on the multimeter, 2202–2206 mV on the ADC).
+3. **Settle time was not the cause.** `PROBE_SETTLE_MS` is back to 50 ms.
+4. Silkscreen and firmware numbering differ. In the schematic, `PROBE_1` goes
+   to connector **P2** and `PROBE_2` to connector **P1**.
+
+### Side finding: open-circuit detection is too tight
+
+A badly seated probe read 2202 mV with a 2206 mV supply. That passes the
+`val_mv >= supply_mv` check in `read_probe_resistance()`, so the firmware
+published **-70.75 °C** (5.5 MΩ). The rejection threshold needs a margin,
+for example anything above ~98 % of VDD.
 
 ## Next steps
 
-- [ ] Get the Li-ion revision's schematic, or trace R1/R2 and the connectors
-      on the board.
-- [ ] With P1.09 forced high and a probe in position 2, measure both connector
-      pins against GND. Expect ~1.1 V and 0 V.
-- [ ] With the board unpowered, check continuity between the position-2
-      connector ground pin and GND.
-- [ ] Once probe 2 is understood, fix the overlay for this revision. Swap
-      `probe_1_divider_power` to P1.10, and probe 2 to whatever it turns out
-      to be. Ideally use a separate board revision or file suffix, so the
-      coin-cell board keeps working.
-- [ ] Set `PROBE_SETTLE_MS` back to 50 ms (the 1000 ms test build was local only).
+- [x] Find the wiring of the position-2 divider: P1.09 → AIN5.
+- [x] Swap the divider power pins in the overlay (ffa87ce on `ncs-3.4.1-test`).
+- [x] Set `PROBE_SETTLE_MS` back to 50 ms.
+- [ ] Make the pin swap a separate board revision or file suffix, so Rev B
+      boards keep working. ffa87ce is specific to this board.
+- [ ] Add a margin to the open-circuit check, so a disconnected probe is never
+      published as a temperature.
+- [ ] Check the position-2 connector's solder joints (intermittent contact).
+- [ ] Add the Li-ion revision's schematic to `Hardware/`, or note which
+      revision each board is.
 
 ## How the tests were done
 
