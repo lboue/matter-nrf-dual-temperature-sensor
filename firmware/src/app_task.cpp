@@ -151,13 +151,16 @@ const Clusters::Descriptor::Structs::SemanticTagStruct::Type sProbe2TagList[] = 
 	{.namespaceID = kNamespaceCommonNumber, .tag = kTagNumberTwo, .label = MakeOptional(DataModel::MakeNullable("Return"_span))}};
 
 // MinMeasuredValue/MaxMeasuredValue default to 0 in the ZAP config, which claims a 0.00-0.00 degC
-// range and breaks the spec's Min < Max constraint. The probes' rated range is not known here, so
-// report null ("unknown") instead.
+// range and breaks the spec's Min < Max constraint. Report the probes' rated range instead: the
+// NTC 10K B3950 thermistors operate from -40 degC to +125 degC (values in 0.01 degC units).
+constexpr int16_t kProbeMinMeasuredValue = -4000; // -40.00 degC
+constexpr int16_t kProbeMaxMeasuredValue = 12500; // +125.00 degC
+
 CHIP_ERROR SetProbeMeasuredRange(EndpointId endpoint)
 {
 	namespace TM = Clusters::TemperatureMeasurement::Attributes;
-	VerifyOrReturnError(TM::MinMeasuredValue::SetNull(endpoint) == Protocols::InteractionModel::Status::Success, CHIP_ERROR_INTERNAL);
-	VerifyOrReturnError(TM::MaxMeasuredValue::SetNull(endpoint) == Protocols::InteractionModel::Status::Success, CHIP_ERROR_INTERNAL);
+	VerifyOrReturnError(TM::MinMeasuredValue::Set(endpoint, kProbeMinMeasuredValue) == Protocols::InteractionModel::Status::Success, CHIP_ERROR_INTERNAL);
+	VerifyOrReturnError(TM::MaxMeasuredValue::Set(endpoint, kProbeMaxMeasuredValue) == Protocols::InteractionModel::Status::Success, CHIP_ERROR_INTERNAL);
 	return CHIP_NO_ERROR;
 }
 
