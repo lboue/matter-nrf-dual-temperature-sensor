@@ -23,6 +23,7 @@
 #include <math.h>
 
 #include "DeviceInfoProviderImpl.h"
+#include "SerialNumberFactoryDataProvider.h"
 
 #include <app-common/zap-generated/callback.h>
 #include <app-common/zap-generated/attributes/Accessors.h>
@@ -125,6 +126,9 @@ static const struct gpio_dt_spec probe_2_divider_power = GPIO_DT_SPEC_GET(PROBE_
 
 static const struct gpio_dt_spec indicator_led = GPIO_DT_SPEC_GET(INDICATOR_LED_NODE, gpios);
 static const struct gpio_dt_spec reset_button = GPIO_DT_SPEC_GET(RESET_BUTTON_NODE, gpios);
+
+// Reports the chip's unique hardware ID as the Basic Information SerialNumber.
+static SerialNumberFactoryDataProvider sFactoryDataProvider;
 
 constexpr EndpointId kLightEndpointId = 0;
 constexpr EndpointId kPowerSourceEndpointId = 0;
@@ -348,6 +352,7 @@ CHIP_ERROR AppTask::Init()
 	LOG_INF("Init()");
 
 	ReturnErrorOnFailure(Nrf::Matter::PrepareServer(Nrf::Matter::InitData{.mDeviceInfoProvider = &DeviceInfoProviderImpl::GetDefaultInstance(),
+															.mFactoryDataProvider = &sFactoryDataProvider,
 															.mPostServerInitClbk = ConfigureProbeEndpoints}));
 
 #ifdef CONFIG_CHIP_ENABLE_ICD_SUPPORT
